@@ -1,0 +1,6 @@
+{
+  "layered-image": {
+    "background": "$media:player_icon_background",
+    "foreground": "$media:player_icon_foreground_personal"
+  }
+}

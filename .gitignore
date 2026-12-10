@@ -1,0 +1,32 @@
+/node_modules
+/oh_modules
+/local.properties
+/.idea
+**/build
+/.hvigor
+.cxx
+/.clangd
+/.clang-format
+/.clang-tidy
+**/.test
+/.appanalyzer
+/.cache
+/.preview
+
+# 本地调试签名材料（含私钥和加密口令），不要提交
+/signing
+/.sign
+
+# ── 公开仓库不该带的东西 ──────────────────────────────────────────
+# PandaTv 前端构建产物由使用者本地生成（dist-mobile 含 AGPL-3.0 弹幕组件），
+# 本仓库不分发；如需发布，请先履行 AGPL 的对应源码义务。
+/entry/src/main/resources/rawfile/web/
+
+# 上游片源清单与品牌素材备份，仅本地使用
+/exports/play-sources.builtin.json
+/exports/branding/logo-mark.svg
+
+# 安装包
+*.hap
+*.app
+*.hsp

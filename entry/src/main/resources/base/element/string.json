@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Scorpio entry module"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Scorpio"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Scorpio"
+    }
+  ]
+}
