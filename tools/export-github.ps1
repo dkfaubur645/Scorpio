@@ -23,7 +23,13 @@ if (Test-Path $Dest) {
   if (-not $Force) {
     throw "$Dest 已存在。确认要重建请加 -Force。"
   }
-  Remove-Item -LiteralPath $Dest -Recurse -Force
+  # 目标目录如果已经是 git 仓库（基准目录），保留 .git，避免 -Force 把提交历史删掉。
+  if (Test-Path (Join-Path $Dest '.git')) {
+    Get-ChildItem -LiteralPath $Dest -Force | Where-Object { $_.Name -ne '.git' } |
+      Remove-Item -Recurse -Force
+  } else {
+    Remove-Item -LiteralPath $Dest -Recurse -Force
+  }
 }
 New-Item -ItemType Directory -Path $Dest -Force | Out-Null
 
