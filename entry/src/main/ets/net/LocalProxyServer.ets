@@ -44,6 +44,10 @@ const LOCAL_SUFFIX: RegExp = new RegExp('(?:^|\\.)(localhost|local|internal|home
 
 const KEY_REGEX: RegExp = new RegExp('^[A-Za-z0-9._-]{1,64}$');
 
+/** 请求头或请求体超过上限时抛出，调用方应回 413 并断开，而不是截断数据。 */
+class RequestTooLargeError extends Error {
+}
+
 /** 受信任的私有源 origin 存储文件（如局域网 / Tailscale 上的 OmniBox）。 */
 const TRUST_FILE: string = 'trusted-origins.json';
 
@@ -445,6 +449,8 @@ function reasonPhrase(status: number): string {
       return 'Not Found';
     case 405:
       return 'Method Not Allowed';
+    case 413:
+      return 'Payload Too Large';
     case 500:
       return 'Internal Server Error';
     case 501:
@@ -1005,6 +1011,10 @@ export class LocalProxyServer {
           fs.closeSync(file);
         }
       }
+      // HarmonyOS 的 renameSync 不会覆盖已存在的目标文件，需要先删除。
+      if (fs.accessSync(target)) {
+        fs.unlinkSync(target);
+      }
       fs.renameSync(tmp, target);
     } catch (e) {
       try {
@@ -1078,12 +1088,24 @@ export class LocalProxyServer {
         return;
       }
       pending = concatBytes(pending, info.message);
-      const req: HttpRequestData | null = this.parseRequest(pending);
-      if (req === null) {
-        if (pending.byteLength > MAX_HEADER_BYTES + MAX_BODY_BYTES) {
-          dispatched = true;
-          this.closeQuietly(connection);
+      let req: HttpRequestData | null = null;
+      try {
+        req = this.parseRequest(pending);
+      } catch (e) {
+        dispatched = true;
+        if (e instanceof RequestTooLargeError) {
+          this.writeText(connection, 413, 'Payload Too Large').then((): void => {
+            this.closeQuietly(connection);
+          }).catch((): void => {
+            this.closeQuietly(connection);
+          });
+          return;
         }
+        Logger.warn(`parse request failed: ${(e as BusinessError).message}`);
+        this.closeQuietly(connection);
+        return;
+      }
+      if (req === null) {
         return;
       }
       dispatched = true;
@@ -1103,6 +1125,9 @@ export class LocalProxyServer {
       }
     }
     if (headerEnd < 0) {
+      if (data.byteLength > MAX_HEADER_BYTES) {
+        throw new RequestTooLargeError();
+      }
       return null;
     }
 
@@ -1133,8 +1158,12 @@ export class LocalProxyServer {
     const clText: string | undefined = headers.get('content-length');
     if (clText !== undefined) {
       const parsed: number = Number.parseInt(clText, 10);
+      if (!Number.isNaN(parsed) && parsed > MAX_BODY_BYTES) {
+        // 不做 Math.min 截断：截断后的请求体会被当作完整请求处理，导致存储写入损坏的 JSON。
+        throw new RequestTooLargeError();
+      }
       if (!Number.isNaN(parsed) && parsed > 0) {
-        contentLength = Math.min(parsed, MAX_BODY_BYTES);
+        contentLength = parsed;
       }
     }
 
@@ -1819,6 +1848,14 @@ export class LocalProxyServer {
       client.on('dataEnd', (): void => {
         ended = true;
         finish();
+        // 兜底：dataEnd 已到但 requestInStream 回调迟迟不返回状态码时，不再无限等待，
+        // 否则 Promise 永不 resolve，连接与 HttpRequest 泄漏。
+        setTimeout((): void => {
+          if (!settled) {
+            statusReady = true;
+            finish();
+          }
+        }, 3000);
       });
 
       const options: http.HttpRequestOptions =
@@ -2008,6 +2045,14 @@ export class LocalProxyServer {
       // 无响应体（例如 204/304）时 headersReceive 可能不触发，这里补一次。
       headsKnown = true;
       maybeSettle();
+      // 兜底：dataEnd 已到但 requestInStream 回调迟迟不返回状态码时，不再无限等待，
+      // 以默认 200 发送已缓冲的数据并结束，否则连接与 HttpRequest 泄漏。
+      setTimeout((): void => {
+        if (!settled && !finished) {
+          statusKnown = true;
+          maybeSettle();
+        }
+      }, 3000);
     });
 
     const options: http.HttpRequestOptions = this.buildOptions('GET', headers, 60000, null, maxRedirects);

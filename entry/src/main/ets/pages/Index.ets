@@ -187,7 +187,10 @@ struct Index {
       return Promise.resolve<ArrayBuffer | null>(null);
     }
     return ctx.resourceManager.getRawFileContent(path)
-      .then((data: Uint8Array): ArrayBuffer | null => data.buffer as ArrayBuffer)
+      .then((data: Uint8Array): ArrayBuffer | null => {
+        // Uint8Array 可能是共享 buffer 的视图（byteOffset != 0），必须按视图范围拷贝。
+        return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+      })
       .catch((): ArrayBuffer | null => null);
   }
 
