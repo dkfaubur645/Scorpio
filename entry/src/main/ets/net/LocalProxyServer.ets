@@ -1702,11 +1702,21 @@ export class LocalProxyServer {
     const target: string = `${this.storageDir}/${key}.json`;
     if (req.method === 'GET') {
       try {
-        if (!fs.accessSync(target)) {
-          await this.writeResponse(connection, 404, new Map<string, string>(), new ArrayBuffer(0));
-          return;
+        let content: string;
+        try {
+          content = await fs.readText(target);
+        } catch (err) {
+          if ((err as BusinessError).code !== 13900002) {
+            throw new Error((err as BusinessError).message);
+          }
+          // 异步读取可能碰上 PUT 删除旧文件、重命名临时文件的间隙，回到主线程后再确认。
+          if (!fs.accessSync(target)) {
+            await this.writeResponse(connection, 404, new Map<string, string>(), new ArrayBuffer(0));
+            return;
+          }
+          content = await fs.readText(target);
         }
-        const data: ArrayBuffer = utf8Encode(fs.readTextSync(target));
+        const data: ArrayBuffer = utf8Encode(content);
         const headers: Map<string, string> = new Map<string, string>();
         headers.set('Content-Type', 'application/json; charset=utf-8');
         headers.set('Cache-Control', 'no-store');
